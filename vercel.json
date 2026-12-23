@@ -33,7 +33,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!assets/|src/assets/|favicon\\.ico|robots\\.txt).*)",
+      "source": "/((?!assets/|src/assets/|favicon\\.ico|robots\\.txt|sw\\.js|workbox-.*\\.js|manifest\\.webmanifest|icon\\.svg|apple-touch-icon\\.png|pwa-.*\\.png).*)",
       "destination": "/index.html"
     }
   ]

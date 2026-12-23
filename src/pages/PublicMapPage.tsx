@@ -9,16 +9,17 @@ import { countHousesByCategory, type CategoryFilter } from '../utils/houseData';
 
 interface PublicMapPageProps {
   resetSignal: number;
+  syncSignal?: number;
 }
 
-export function PublicMapPage({ resetSignal }: PublicMapPageProps) {
+export function PublicMapPage({ resetSignal, syncSignal = 0 }: PublicMapPageProps) {
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('All');
 
   const [allUnfilteredPoints, setAllUnfilteredPoints] = useState<HouseMapPoint[]>([]);
   const [visiblePoints, setVisiblePoints] = useState<HouseMapPoint[]>([]);
-  const [dataSource, setDataSource] = useState<'supabase' | 'sample' | null>(null);
+  const [dataSource, setDataSource] = useState<'supabase' | 'sample' | 'offline' | null>(null);
   const [isLoadingPoints, setIsLoadingPoints] = useState(true);
   const [pointsError, setPointsError] = useState<string | null>(null);
   const [reloadSeq, setReloadSeq] = useState(0);
@@ -59,7 +60,7 @@ export function PublicMapPage({ resetSignal }: PublicMapPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [reloadSeq]);
+  }, [reloadSeq, syncSignal]);
 
   // Fetch filtered lightweight map points (minimal columns only)
   useEffect(() => {
@@ -89,7 +90,7 @@ export function PublicMapPage({ resetSignal }: PublicMapPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [debouncedSearch, selectedCategory, reloadSeq]);
+  }, [debouncedSearch, selectedCategory, reloadSeq, syncSignal]);
 
   // Fetch full public house details strictly on click
   useEffect(() => {
@@ -125,7 +126,7 @@ export function PublicMapPage({ resetSignal }: PublicMapPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [selectedHouseId, detailReloadSeq]);
+  }, [selectedHouseId, detailReloadSeq, syncSignal]);
 
   const categoryCounts = useMemo(
     () => countHousesByCategory(allUnfilteredPoints),
