@@ -202,3 +202,52 @@ create policy "Admins can delete house photos"
   for delete
   to authenticated
   using (bucket_id = 'house-photos' and public.is_admin());
+
+-- 5. HOUSE PHOTO ALBUMS (showcase gallery per house)
+create table if not exists public.house_photos (
+  id uuid primary key default gen_random_uuid(),
+  house_id uuid not null references public.houses(id) on delete cascade,
+  photo_path text not null check (
+    char_length(photo_path) between 1 and 500
+    and photo_path not like '%..%'
+    and photo_path not like 'http%'
+  ),
+  caption text check (caption is null or char_length(caption) <= 180),
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_house_photos_house_id
+  on public.house_photos (house_id, sort_order, created_at);
+
+alter table public.house_photos enable row level security;
+
+drop policy if exists "Public can read house album photos" on public.house_photos;
+create policy "Public can read house album photos"
+  on public.house_photos
+  for select
+  to anon, authenticated
+  using (true);
+
+drop policy if exists "Admins can insert house album photos" on public.house_photos;
+create policy "Admins can insert house album photos"
+  on public.house_photos
+  for insert
+  to authenticated
+  with check (public.is_admin());
+
+drop policy if exists "Admins can update house album photos" on public.house_photos;
+create policy "Admins can update house album photos"
+  on public.house_photos
+  for update
+  to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+drop policy if exists "Admins can delete house album photos" on public.house_photos;
+create policy "Admins can delete house album photos"
+  on public.house_photos
+  for delete
+  to authenticated
+  using (public.is_admin());
+

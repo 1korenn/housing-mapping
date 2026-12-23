@@ -1,4 +1,14 @@
-import { ImagePlus, Lock, Save, Trash2, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Home,
+  ImagePlus,
+  Lock,
+  Save,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   useEffect,
   useRef,
@@ -24,6 +34,18 @@ import {
 } from '../../utils/imageCompression';
 import { LocationPickerMap } from './LocationPickerMap';
 
+const MAX_ALBUM_PHOTOS = 20;
+
+export interface AlbumDraftItem {
+  uid: string;
+  id?: string;
+  photo_path?: string;
+  compressed?: CompressedPhotoResult;
+  previewUrl: string | null;
+  caption: string;
+  isExisting: boolean;
+}
+
 interface HouseFormModalProps {
   mode: 'create' | 'edit';
   initialHouse: AdminHouseRecord | null;
@@ -33,8 +55,7 @@ interface HouseFormModalProps {
   onClose: () => void;
   onSave: (options: {
     payload: ValidatedHousePayload;
-    compressedPhoto: CompressedPhotoResult | null;
-    removeExistingPhoto: boolean;
+    albumItems: AlbumDraftItem[];
   }) => Promise<void>;
 }
 
@@ -67,6 +88,35 @@ function getInitialValues(house: AdminHouseRecord | null): HouseFormValues {
   };
 }
 
+function getInitialAlbumItems(house: AdminHouseRecord | null): AlbumDraftItem[] {
+  if (!house) {
+    return [];
+  }
+  const sourcePhotos =
+    house.albumPhotos && house.albumPhotos.length > 0
+      ? house.albumPhotos
+      : house.photo_path
+        ? [
+            {
+              id: `${house.id}-cover`,
+              house_id: house.id,
+              photo_path: house.photo_path,
+              caption: null,
+              sort_order: 0,
+            },
+          ]
+        : [];
+
+  return sourcePhotos.map((photo, index) => ({
+    uid: `existing-${photo.id}-${index}`,
+    id: photo.id,
+    photo_path: photo.photo_path,
+    previewUrl: buildPhotoUrl(photo.photo_path, SUPABASE_URL, MAP_CONFIG.storageBucket),
+    caption: photo.caption ?? '',
+    isExisting: true,
+  }));
+}
+
 export function HouseFormModal({
   mode,
   initialHouse,
@@ -80,15 +130,14 @@ export function HouseFormModal({
     getInitialValues(initialHouse),
   );
   const [errors, setErrors] = useState<HouseFormErrors>({});
-  const [compressedPhoto, setCompressedPhoto] = useState<CompressedPhotoResult | null>(
-    null,
+  const [albumItems, setAlbumItems] = useState<AlbumDraftItem[]>(() =>
+    getInitialAlbumItems(initialHouse),
   );
-  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [isCompressing, setIsCompressing] = useState(false);
-  const [removeExistingPhoto, setRemoveExistingPhoto] = useState(false);
   const [mobileMapExpanded, setMobileMapExpanded] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const createdUrlsRef = useRef<string[]>([]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -101,18 +150,13 @@ export function HouseFormModal({
   }, [isSaving, onClose]);
 
   useEffect(() => {
+    const createdUrls = createdUrlsRef.current;
     return () => {
-      if (photoPreviewUrl) {
-        URL.revokeObjectURL(photoPreviewUrl);
+      for (const url of createdUrls) {
+        URL.revokeObjectURL(url);
       }
     };
-  }, [photoPreviewUrl]);
-
-  const existingPhotoUrl =
-    !removeExistingPhoto && initialHouse?.photo_path
-      ? buildPhotoUrl(initialHouse.photo_path, SUPABASE_URL, MAP_CONFIG.storageBucket)
-      : null;
-  const activePreviewUrl = photoPreviewUrl ?? existingPhotoUrl;
+  }, []);
 
   const parsedLat = values.latitude.trim() === '' ? null : Number(values.latitude);
   const parsedLng = values.longitude.trim() === '' ? null : Number(values.longitude);
@@ -131,44 +175,101 @@ export function HouseFormModal({
     }
   }
 
-  async function handlePhotoSelected(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) {
+  async function handlePhotosSelected(event: ChangeEvent<HTMLInputElement>) {
+    const fileList = event.target.files;
+    if (!fileList || fileList.length === 0) {
       return;
     }
-    setPhotoError(null);
-    setIsCompressing(true);
 
-    try {
-      const result = await compressHousePhoto(file);
-      if (photoPreviewUrl) {
-        URL.revokeObjectURL(photoPreviewUrl);
-      }
-      setCompressedPhoto(result);
-      setPhotoPreviewUrl(URL.createObjectURL(result.blob));
-      setRemoveExistingPhoto(false);
-    } catch (err: unknown) {
-      setPhotoError(
-        err instanceof Error ? err.message : 'Could not process the selected photo.',
-      );
-    } finally {
-      setIsCompressing(false);
+    const availableSlots = MAX_ALBUM_PHOTOS - albumItems.length;
+    if (availableSlots <= 0) {
+      setPhotoError(`Maximum of ${MAX_ALBUM_PHOTOS} photos per house album.`);
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
+      return;
+    }
+
+    const files = Array.from(fileList).slice(0, availableSlots);
+    const skippedCount = fileList.length - files.length;
+
+    setPhotoError(null);
+    setIsCompressing(true);
+
+    const addedItems: AlbumDraftItem[] = [];
+    const errorsFound: string[] = [];
+
+    for (const file of files) {
+      try {
+        const compressed = await compressHousePhoto(file);
+        const objectUrl = URL.createObjectURL(compressed.blob);
+        createdUrlsRef.current.push(objectUrl);
+        addedItems.push({
+          uid: `new-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+          compressed,
+          previewUrl: objectUrl,
+          caption: '',
+          isExisting: false,
+        });
+      } catch (err: unknown) {
+        errorsFound.push(
+          err instanceof Error ? `${file.name}: ${err.message}` : `Could not process ${file.name}.`,
+        );
+      }
+    }
+
+    if (addedItems.length > 0) {
+      setAlbumItems((prev) => [...prev, ...addedItems]);
+    }
+
+    if (errorsFound.length > 0) {
+      setPhotoError(errorsFound[0]);
+    } else if (skippedCount > 0) {
+      setPhotoError(
+        `Added ${addedItems.length} photo(s). ${skippedCount} skipped (max ${MAX_ALBUM_PHOTOS} per album).`,
+      );
+    }
+
+    setIsCompressing(false);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
     }
   }
 
-  function handleClearPhoto() {
-    if (photoPreviewUrl) {
-      URL.revokeObjectURL(photoPreviewUrl);
-    }
-    setCompressedPhoto(null);
-    setPhotoPreviewUrl(null);
+  function handleUpdateCaption(uid: string, caption: string) {
+    setAlbumItems((prev) =>
+      prev.map((item) => (item.uid === uid ? { ...item, caption } : item)),
+    );
+  }
+
+  function handleRemovePhoto(uid: string) {
+    setAlbumItems((prev) => prev.filter((item) => item.uid !== uid));
     setPhotoError(null);
-    if (initialHouse?.photo_path) {
-      setRemoveExistingPhoto(true);
+  }
+
+  function handleSetCover(index: number) {
+    if (index <= 0) {
+      return;
     }
+    setAlbumItems((prev) => {
+      const next = [...prev];
+      const [chosen] = next.splice(index, 1);
+      next.unshift(chosen);
+      return next;
+    });
+  }
+
+  function handleMovePhoto(index: number, direction: -1 | 1) {
+    const targetIndex = index + direction;
+    setAlbumItems((prev) => {
+      if (targetIndex < 0 || targetIndex >= prev.length) {
+        return prev;
+      }
+      const next = [...prev];
+      const [item] = next.splice(index, 1);
+      next.splice(targetIndex, 0, item);
+      return next;
+    });
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -181,8 +282,7 @@ export function HouseFormModal({
     setErrors({});
     await onSave({
       payload: validation.data,
-      compressedPhoto,
-      removeExistingPhoto,
+      albumItems,
     });
   }
 
@@ -290,7 +390,7 @@ export function HouseFormModal({
               </div>
             </div>
 
-            {/* Right column: public fields + photo + private details */}
+            {/* Right column: public fields + photo album + private details */}
             <div className="lg:col-span-7 space-y-5">
               {saveError && (
                 <div
@@ -393,61 +493,146 @@ export function HouseFormModal({
                 </div>
               </div>
 
-              {/* Photo upload + compression preview */}
-              <div className="space-y-2">
-                <label
-                  htmlFor="house-photo"
-                  className="block text-xs font-medium text-dark-brown"
-                >
-                  Photo (auto-compressed before upload)
-                </label>
-
-                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                  <div className="w-28 aspect-[4/3] rounded-xl overflow-hidden border border-brown/30 bg-peach/30 shrink-0 flex items-center justify-center">
-                    {activePreviewUrl ? (
-                      <img
-                        src={activePreviewUrl}
-                        alt="Selected house preview"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <ImagePlus className="w-6 h-6 text-brown/70" aria-hidden="true" />
-                    )}
-                  </div>
-
-                  <div className="space-y-2 min-w-0">
-                    <input
-                      ref={fileInputRef}
-                      id="house-photo"
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={handlePhotoSelected}
-                      className="block w-full text-xs text-dark-brown file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border file:border-brown/35 file:bg-peach/65 file:text-xs file:font-medium file:text-dark-brown hover:file:bg-orange file:cursor-pointer"
-                    />
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-dark-brown/70">
-                      {isCompressing && <span>Compressing image…</span>}
-                      {!isCompressing && compressedPhoto && (
-                        <span className="tabular-nums text-brown font-medium">
-                          Compressed {formatFileSize(compressedPhoto.originalBytes)} →{' '}
-                          {formatFileSize(compressedPhoto.compressedBytes)}
-                        </span>
-                      )}
-                      {activePreviewUrl && !isCompressing && (
-                        <button
-                          type="button"
-                          onClick={handleClearPhoto}
-                          className="inline-flex items-center gap-1 text-brown hover:text-dark-brown underline underline-offset-2 cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" aria-hidden="true" />
-                          <span>Remove photo</span>
-                        </button>
-                      )}
-                    </div>
-                    {photoError && (
-                      <p className="text-xs text-brown font-medium">{photoError}</p>
-                    )}
-                  </div>
+              {/* Multi-photo Album Showcase manager */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="house-album-photos"
+                    className="block text-xs font-medium text-dark-brown"
+                  >
+                    Photo album showcase (auto-compressed · first photo is cover)
+                  </label>
+                  <span className="text-[11px] font-medium text-brown tabular-nums">
+                    {albumItems.length} / {MAX_ALBUM_PHOTOS} photos
+                  </span>
                 </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  <input
+                    ref={fileInputRef}
+                    id="house-album-photos"
+                    type="file"
+                    multiple
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={isCompressing || albumItems.length >= MAX_ALBUM_PHOTOS}
+                    onChange={handlePhotosSelected}
+                    className="block w-full text-xs text-dark-brown file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border file:border-brown/35 file:bg-peach/65 file:text-xs file:font-medium file:text-dark-brown hover:file:bg-orange file:cursor-pointer disabled:opacity-60"
+                  />
+                  {isCompressing && (
+                    <span className="text-xs text-brown font-medium whitespace-nowrap">
+                      Compressing…
+                    </span>
+                  )}
+                </div>
+
+                {photoError && (
+                  <p className="text-xs text-brown font-medium">{photoError}</p>
+                )}
+
+                {albumItems.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-brown/35 bg-peach/20 px-4 py-5 flex items-center justify-center gap-2 text-xs text-dark-brown/70">
+                    <ImagePlus className="w-4 h-4 text-brown shrink-0" aria-hidden="true" />
+                    <span>Select one or more photos to build a showcase album for this house.</span>
+                  </div>
+                ) : (
+                  <ul className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+                    {albumItems.map((item, index) => {
+                      const isCover = index === 0;
+                      return (
+                        <li
+                          key={item.uid}
+                          className={`rounded-xl border p-2.5 flex items-start gap-3 ${
+                            isCover
+                              ? 'border-orange bg-peach/30'
+                              : 'border-brown/25 bg-cream'
+                          }`}
+                        >
+                          <div className="w-20 h-[60px] rounded-lg overflow-hidden border border-brown/25 bg-peach/30 shrink-0 flex items-center justify-center">
+                            {item.previewUrl ? (
+                              <img
+                                src={item.previewUrl}
+                                alt={item.caption || `Album photo ${index + 1}`}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <Home className="w-5 h-5 text-brown/70" aria-hidden="true" />
+                            )}
+                          </div>
+
+                          <div className="flex-1 min-w-0 space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 text-[11px]">
+                                <span
+                                  className={`font-semibold ${
+                                    isCover ? 'text-dark-brown' : 'text-brown'
+                                  }`}
+                                >
+                                  {isCover ? 'Cover photo' : `Photo ${index + 1}`}
+                                </span>
+                                {item.compressed && (
+                                  <span className="text-dark-brown/65 tabular-nums">
+                                    · {formatFileSize(item.compressed.compressedBytes)}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1">
+                                {!isCover && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSetCover(index)}
+                                    aria-label={`Set photo ${index + 1} as cover`}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-brown hover:bg-peach hover:text-dark-brown transition-colors cursor-pointer"
+                                  >
+                                    <Star className="w-3 h-3" aria-hidden="true" />
+                                    <span>Set cover</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={index === 0}
+                                  onClick={() => handleMovePhoto(index, -1)}
+                                  aria-label={`Move photo ${index + 1} earlier`}
+                                  className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-brown hover:bg-peach disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                                >
+                                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={index === albumItems.length - 1}
+                                  onClick={() => handleMovePhoto(index, 1)}
+                                  aria-label={`Move photo ${index + 1} later`}
+                                  className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-brown hover:bg-peach disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                                >
+                                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemovePhoto(item.uid)}
+                                  aria-label={`Remove photo ${index + 1}`}
+                                  className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-dark-brown/75 hover:bg-orange/45 hover:text-dark-brown cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <input
+                              type="text"
+                              maxLength={180}
+                              value={item.caption}
+                              onChange={(e) => handleUpdateCaption(item.uid, e.target.value)}
+                              placeholder="Optional caption (e.g. Front porch, living area, garden)"
+                              aria-label={`Caption for photo ${index + 1}`}
+                              className="w-full h-8 px-2.5 rounded-lg bg-cream border border-brown/30 text-xs text-dark-brown placeholder:text-dark-brown/45 focus:outline-none focus:ring-2 focus:ring-orange focus:border-brown"
+                            />
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </div>
 
               <div className="space-y-1">

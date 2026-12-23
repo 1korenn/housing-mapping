@@ -13,7 +13,10 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AdminLoginForm } from '../components/admin/AdminLoginForm';
 import { DeleteHouseDialog } from '../components/admin/DeleteHouseDialog';
-import { HouseFormModal } from '../components/admin/HouseFormModal';
+import {
+  HouseFormModal,
+  type AlbumDraftItem,
+} from '../components/admin/HouseFormModal';
 import { CATEGORY_STYLES, MAP_CONFIG } from '../config/map';
 import { SUPABASE_URL } from '../lib/supabase';
 import {
@@ -27,6 +30,7 @@ import {
   uploadCompressedHousePhoto,
   type AdminHouseRecord,
   type AdminSessionState,
+  type AlbumPhotoDraftInput,
 } from '../services/adminService';
 import type { ValidatedHousePayload } from '../utils/adminValidation';
 import {
@@ -34,7 +38,6 @@ import {
   formatCoordinates,
   formatUpdatedDate,
 } from '../utils/houseData';
-import type { CompressedPhotoResult } from '../utils/imageCompression';
 
 function HouseThumb({ name, photoPath }: { name: string; photoPath: string | null }) {
   const [failed, setFailed] = useState(false);
@@ -84,7 +87,10 @@ export default function AdminPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const [bannerMessage, setBannerMessage] = useState<string | null>(null);
+  const [bannerState, setBannerState] = useState<{
+    message: string;
+    tone: 'success' | 'warning';
+  } | null>(null);
 
   const loadHouses = useCallback(async () => {
     setIsLoadingHouses(true);
@@ -126,12 +132,12 @@ export default function AdminPage() {
   }, [loadHouses]);
 
   useEffect(() => {
-    if (!bannerMessage) {
+    if (!bannerState || bannerState.tone === 'warning') {
       return;
     }
-    const timer = window.setTimeout(() => setBannerMessage(null), 5000);
+    const timer = window.setTimeout(() => setBannerState(null), 5000);
     return () => window.clearTimeout(timer);
-  }, [bannerMessage]);
+  }, [bannerState]);
 
   const handleSignIn = useCallback(
     async (email: string, password: string) => {
@@ -196,45 +202,72 @@ export default function AdminPage() {
   const handleSaveHouse = useCallback(
     async ({
       payload,
-      compressedPhoto,
-      removeExistingPhoto,
+      albumItems,
     }: {
       payload: ValidatedHousePayload;
-      compressedPhoto: CompressedPhotoResult | null;
-      removeExistingPhoto: boolean;
+      albumItems: AlbumDraftItem[];
     }) => {
       setIsSaving(true);
       setSaveError(null);
       try {
-        let uploadedPath: string | null = null;
-        if (compressedPhoto) {
-          uploadedPath = await uploadCompressedHousePhoto(compressedPhoto);
+        const albumDrafts: AlbumPhotoDraftInput[] = [];
+        for (let i = 0; i < albumItems.length; i += 1) {
+          const item = albumItems[i];
+          let photoPath = item.photo_path ?? null;
+          if (item.compressed) {
+            photoPath = await uploadCompressedHousePhoto(item.compressed);
+          }
+          if (photoPath) {
+            albumDrafts.push({
+              id: item.id,
+              photo_path: photoPath,
+              caption: item.caption.trim() || null,
+              sort_order: i,
+            });
+          }
         }
 
         if (formModalState.mode === 'create') {
-          const created = await createAdminHouse(payload, uploadedPath);
+          const { record: created, warning } = await createAdminHouse(payload, albumDrafts);
           setHouses((prev) => [created, ...prev]);
           setSelectedRowId(created.id);
-          setBannerMessage(`Added "${created.name}" to the public map.`);
+          setBannerState(
+            warning
+              ? { message: warning, tone: 'warning' }
+              : {
+                  message: `Added "${created.name}" to the public map.`,
+                  tone: 'success',
+                },
+          );
         } else if (formModalState.house) {
           const existing = formModalState.house;
-          const nextPhotoPath = uploadedPath
-            ? uploadedPath
-            : removeExistingPhoto
-              ? null
-              : existing.photo_path;
+          const previousPhotoPaths = Array.from(
+            new Set(
+              [
+                existing.photo_path,
+                ...existing.albumPhotos.map((photo) => photo.photo_path),
+              ].filter((path): path is string => Boolean(path)),
+            ),
+          );
 
-          const updated = await updateAdminHouse(
+          const { record: updated, warning } = await updateAdminHouse(
             existing.id,
             payload,
-            nextPhotoPath,
-            existing.photo_path,
+            albumDrafts,
+            previousPhotoPaths,
           );
           setHouses((prev) =>
             prev.map((row) => (row.id === updated.id ? updated : row)),
           );
           setSelectedRowId(updated.id);
-          setBannerMessage(`Saved changes to "${updated.name}".`);
+          setBannerState(
+            warning
+              ? { message: warning, tone: 'warning' }
+              : {
+                  message: `Saved changes to "${updated.name}".`,
+                  tone: 'success',
+                },
+          );
         }
 
         setFormModalState({ open: false, mode: 'create', house: null });
@@ -256,12 +289,20 @@ export default function AdminPage() {
     setIsDeleting(true);
     setDeleteError(null);
     try {
-      await deleteAdminHouse(deleteTarget.id, deleteTarget.photo_path);
+      const allPhotoPaths = [
+        deleteTarget.photo_path,
+        ...deleteTarget.albumPhotos.map((photo) => photo.photo_path),
+      ].filter((path): path is string => Boolean(path));
+
+      await deleteAdminHouse(deleteTarget.id, allPhotoPaths);
       setHouses((prev) => prev.filter((row) => row.id !== deleteTarget.id));
       if (selectedRowId === deleteTarget.id) {
         setSelectedRowId(null);
       }
-      setBannerMessage(`Deleted "${deleteTarget.name}".`);
+      setBannerState({
+        message: `Deleted "${deleteTarget.name}".`,
+        tone: 'success',
+      });
       setDeleteTarget(null);
     } catch (err: unknown) {
       setDeleteError(
@@ -390,19 +431,27 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* Success notification */}
-        {bannerMessage && (
+        {/* Success or setup warning notification */}
+        {bannerState && (
           <div
             role="status"
-            className="flex items-center justify-between gap-3 rounded-xl bg-peach/65 border border-brown/35 px-4 py-2.5 text-sm font-medium text-dark-brown"
+            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-sm font-medium text-dark-brown ${
+              bannerState.tone === 'warning'
+                ? 'bg-orange/25 border-brown/45'
+                : 'bg-peach/65 border-brown/35'
+            }`}
           >
             <span className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-brown shrink-0" aria-hidden="true" />
-              <span>{bannerMessage}</span>
+              {bannerState.tone === 'warning' ? (
+                <ShieldAlert className="w-4 h-4 text-brown shrink-0" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-brown shrink-0" aria-hidden="true" />
+              )}
+              <span>{bannerState.message}</span>
             </span>
             <button
               type="button"
-              onClick={() => setBannerMessage(null)}
+              onClick={() => setBannerState(null)}
               aria-label="Dismiss notification"
               className="p-1.5 rounded-md hover:bg-orange/40 cursor-pointer"
             >
@@ -550,6 +599,14 @@ export default function AdminPage() {
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="tabular-nums">{house.residents_count} res.</span>
+                      {house.albumPhotos.length > 1 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums text-brown font-medium">
+                            {house.albumPhotos.length} photos
+                          </span>
+                        </>
+                      )}
                       {house.privateDetails?.owner_full_name && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -693,6 +750,9 @@ export default function AdminPage() {
                             </p>
                             <p className="text-xs text-dark-brown/70 truncate max-w-[220px]">
                               {house.address}
+                              {house.albumPhotos.length > 1
+                                ? ` · ${house.albumPhotos.length} photos`
+                                : ''}
                             </p>
                           </div>
                         </div>

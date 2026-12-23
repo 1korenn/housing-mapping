@@ -167,32 +167,33 @@ export function PublicMapPage({ resetSignal }: PublicMapPageProps) {
   const showEmptyState = !isLoadingPoints && !pointsError && visiblePoints.length === 0;
 
   return (
-    <main className="relative flex-1 flex min-h-0 overflow-hidden bg-cream">
-      <div className="relative flex-1 min-w-0 flex">
-        <HouseMapView
-          points={visiblePoints}
-          selectedHouseId={selectedHouseId}
-          focusTarget={focusTarget}
-          resetSignal={resetSignal}
-          onSelectHouse={handleSelectHouseById}
-        />
-
-        {/* Floating search + legend panel */}
-        <div className="pointer-events-none fixed sm:absolute top-[4.25rem] sm:top-4 left-3 right-3 sm:right-auto z-20 flex flex-col gap-2 max-h-[calc(100dvh-7rem)] sm:max-h-[calc(100%-2rem)]">
-          <FilterSidebar
-            searchQuery={searchInput}
-            onSearchChange={setSearchInput}
-            selectedCategory={selectedCategory}
-            onCategoryChange={setSelectedCategory}
-            categoryCounts={categoryCounts}
-            visibleCount={visiblePoints.length}
-            visiblePoints={visiblePoints}
+    <main className="relative flex-1 flex flex-col min-h-0 overflow-hidden bg-cream">
+      <div className="relative flex-1 flex min-h-0 overflow-hidden">
+        <div className="relative flex-1 min-w-0 flex">
+          <HouseMapView
+            points={visiblePoints}
             selectedHouseId={selectedHouseId}
-            onSelectHouse={handleSelectHouseFromList}
-            isLoading={isLoadingPoints}
-            onClearFilters={handleClearFilters}
-            hasActiveFilters={hasActiveFilters}
+            focusTarget={focusTarget}
+            resetSignal={resetSignal}
+            onSelectHouse={handleSelectHouseById}
           />
+
+          {/* Floating search + category filter panel */}
+          <div className="pointer-events-none fixed sm:absolute top-[4.25rem] sm:top-4 left-3 right-3 sm:right-auto z-20 flex flex-col gap-2 max-h-[calc(100dvh-6rem)] sm:max-h-[calc(100%-2rem)]">
+            <FilterSidebar
+              searchQuery={searchInput}
+              onSearchChange={setSearchInput}
+              selectedCategory={selectedCategory}
+              onCategoryChange={setSelectedCategory}
+              categoryCounts={categoryCounts}
+              visibleCount={visiblePoints.length}
+              visiblePoints={visiblePoints}
+              selectedHouseId={selectedHouseId}
+              onSelectHouse={handleSelectHouseFromList}
+              isLoading={isLoadingPoints}
+              onClearFilters={handleClearFilters}
+              hasActiveFilters={hasActiveFilters}
+            />
           {dataSource === 'sample' && (
             <div className="pointer-events-auto rounded-xl bg-cream/95 border border-brown/30 px-3 py-2 text-xs text-dark-brown/85 shadow-sm sm:w-80">
               Preview data active. Add <code className="font-medium text-brown">VITE_SUPABASE_URL</code> and{' '}
@@ -245,7 +246,7 @@ export function PublicMapPage({ resetSignal }: PublicMapPageProps) {
             <p className="text-xs text-dark-brown/75 leading-relaxed">
               {hasActiveFilters
                 ? 'Try a different name, address, or house type filter.'
-                : 'No houses have been saved in Supabase yet. Add houses from the Admin page to show them here.'}
+                : 'No houses are available on the map yet.'}
             </p>
             {hasActiveFilters && (
               <button
@@ -258,18 +259,19 @@ export function PublicMapPage({ resetSignal }: PublicMapPageProps) {
             )}
           </div>
         )}
-      </div>
+        </div>
 
-      {/* Desktop side panel / Mobile bottom sheet */}
-      <HouseDetailPanel
-        houseId={selectedHouseId}
-        house={selectedHouse}
-        isLoading={isLoadingDetail}
-        error={detailError}
-        onClose={() => setSelectedHouseId(null)}
-        onRetry={() => setDetailReloadSeq((n) => n + 1)}
-        onFocusHouse={handleFocusHouse}
-      />
+        {/* Desktop side panel / Mobile bottom sheet */}
+        <HouseDetailPanel
+          houseId={selectedHouseId}
+          house={selectedHouse}
+          isLoading={isLoadingDetail}
+          error={detailError}
+          onClose={() => setSelectedHouseId(null)}
+          onRetry={() => setDetailReloadSeq((n) => n + 1)}
+          onFocusHouse={handleFocusHouse}
+        />
+      </div>
     </main>
   );
 }

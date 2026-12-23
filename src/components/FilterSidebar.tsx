@@ -1,5 +1,5 @@
-import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronDown, ChevronUp, Search, SlidersHorizontal, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { CATEGORY_STYLES, HOUSE_CATEGORIES, MAP_CONFIG } from '../config/map';
 import type { HouseMapPoint } from '../types/house';
 import type { CategoryFilter } from '../utils/houseData';
@@ -33,15 +33,25 @@ export function FilterSidebar({
   onClearFilters,
   hasActiveFilters,
 }: FilterSidebarProps) {
-  const [mobileLegendOpen, setMobileLegendOpen] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  // Auto-collapse mobile filter list when typing so search results stay clear of the map
+  useEffect(() => {
+    if (searchQuery.trim().length > 0) {
+      setMobileFiltersOpen(false);
+    }
+  }, [searchQuery]);
+
+  const activeCategoryLabel =
+    selectedCategory === 'All' ? 'All types' : CATEGORY_STYLES[selectedCategory].label;
 
   return (
     <aside
       aria-label="Search and filter houses"
-      className="pointer-events-auto w-full sm:w-80 bg-cream/95 backdrop-blur-sm border border-brown/30 rounded-2xl shadow-[0_12px_32px_rgba(70,54,42,0.16)] overflow-hidden"
+      className="pointer-events-auto w-full sm:w-80 bg-cream/95 backdrop-blur-sm border border-brown/30 rounded-2xl shadow-[0_12px_32px_rgba(70,54,42,0.16)] overflow-hidden flex flex-col max-h-[calc(100dvh-6.5rem)] sm:max-h-[calc(100vh-7rem)]"
     >
-      <div className="p-2.5 sm:p-4">
-        <div className="flex items-center justify-between gap-2 mb-2 sm:mb-2.5">
+      <div className="p-2.5 sm:p-3.5 space-y-2.5 shrink-0">
+        <div className="flex items-center justify-between gap-2">
           <h1 className="text-sm sm:text-base font-bold text-dark-brown leading-tight truncate">
             {MAP_CONFIG.areaName}
           </h1>
@@ -66,14 +76,9 @@ export function FilterSidebar({
               id="house-search"
               type="search"
               value={searchQuery}
-              onChange={(e) => {
-                onSearchChange(e.target.value);
-                if (e.target.value.trim().length > 0) {
-                  setMobileLegendOpen(false);
-                }
-              }}
+              onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search name or address"
-              className="w-full h-11 sm:h-9 pl-9 pr-9 rounded-xl bg-cream border border-brown/35 text-sm text-dark-brown placeholder:text-dark-brown/50 focus:outline-none focus:ring-2 focus:ring-orange focus:border-brown transition-shadow"
+              className="w-full h-11 sm:h-10 pl-9 pr-9 rounded-xl bg-cream border border-brown/35 text-sm text-dark-brown placeholder:text-dark-brown/50 focus:outline-none focus:ring-2 focus:ring-orange focus:border-brown transition-shadow"
             />
             {searchQuery.length > 0 && (
               <button
@@ -89,17 +94,18 @@ export function FilterSidebar({
 
           <button
             type="button"
-            onClick={() => setMobileLegendOpen((prev) => !prev)}
-            aria-expanded={mobileLegendOpen}
-            aria-controls="category-legend-list"
-            className={`sm:hidden inline-flex items-center gap-1 h-11 px-3 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              selectedCategory !== 'All' || mobileLegendOpen
+            onClick={() => setMobileFiltersOpen((prev) => !prev)}
+            aria-expanded={mobileFiltersOpen}
+            aria-label={mobileFiltersOpen ? 'Hide category filters' : 'Show category filters'}
+            className={`sm:hidden h-11 px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
+              selectedCategory !== 'All' || mobileFiltersOpen
                 ? 'bg-orange border-brown/50 text-dark-brown'
-                : 'bg-peach/45 border-brown/35 text-dark-brown hover:bg-peach'
+                : 'bg-cream border-brown/35 text-dark-brown hover:bg-peach/60'
             }`}
           >
-            <span>{selectedCategory === 'All' ? 'Filter' : selectedCategory}</span>
-            {mobileLegendOpen ? (
+            <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{selectedCategory === 'All' ? 'Filter' : activeCategoryLabel}</span>
+            {mobileFiltersOpen ? (
               <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
             ) : (
               <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -108,7 +114,7 @@ export function FilterSidebar({
         </div>
 
         {searchQuery.trim().length > 0 && (
-          <div className="mt-2 max-h-40 sm:max-h-44 overflow-y-auto rounded-xl border border-brown/20 bg-cream divide-y divide-brown/15">
+          <div className="max-h-48 overflow-y-auto rounded-xl border border-brown/20 bg-cream divide-y divide-brown/15">
             {isLoading ? (
               <p className="px-3 py-2 text-xs text-dark-brown/70">Searching…</p>
             ) : visiblePoints.length === 0 ? (
@@ -123,10 +129,7 @@ export function FilterSidebar({
                   <button
                     key={house.id}
                     type="button"
-                    onClick={() => {
-                      onSelectHouse(house);
-                      setMobileLegendOpen(false);
-                    }}
+                    onClick={() => onSelectHouse(house)}
                     className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 sm:py-2 text-left text-xs transition-colors cursor-pointer min-h-[42px] sm:min-h-0 ${
                       isSelected
                         ? 'bg-peach text-dark-brown font-medium'
@@ -150,107 +153,92 @@ export function FilterSidebar({
             )}
           </div>
         )}
+      </div>
 
-        <div
-          id="category-legend-list"
-          className={`${mobileLegendOpen ? 'block' : 'hidden'} sm:block mt-3 pt-3 border-t border-brown/20`}
-        >
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-medium text-dark-brown/75">
-              Filter by house type
-            </span>
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={onClearFilters}
-                className="text-xs font-medium text-brown hover:text-dark-brown underline underline-offset-2 transition-colors cursor-pointer"
-              >
-                Clear filters
-              </button>
-            )}
-          </div>
-
-          <div
-            className="grid grid-cols-2 sm:flex sm:flex-col gap-1.5 sm:gap-1"
-            role="group"
-            aria-label="House category filters"
-          >
+      {/* Category filter list (always visible on sm+, collapsible on phone) */}
+      <div
+        className={`${
+          mobileFiltersOpen ? 'block' : 'hidden'
+        } sm:block border-t border-brown/20 px-2.5 sm:px-3.5 py-2.5 sm:py-3 overflow-y-auto space-y-2`}
+      >
+        <div className="flex items-center justify-between gap-2 px-1">
+          <span className="text-[11px] font-medium text-dark-brown/70 uppercase tracking-wide">
+            House Types
+          </span>
+          {hasActiveFilters && (
             <button
               type="button"
-              onClick={() => {
-                onCategoryChange('All');
-                setMobileLegendOpen(false);
-              }}
-              aria-pressed={selectedCategory === 'All'}
-              className={`col-span-2 sm:col-span-1 w-full flex items-center justify-between px-3 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm transition-colors cursor-pointer min-h-[42px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brown ${
-                selectedCategory === 'All'
-                  ? 'bg-orange text-dark-brown font-medium shadow-sm'
-                  : 'text-dark-brown bg-peach/25 sm:bg-transparent hover:bg-peach/65'
-              }`}
+              onClick={onClearFilters}
+              aria-label="Clear active filters"
+              className="text-xs font-medium text-brown hover:text-dark-brown underline underline-offset-2 cursor-pointer"
             >
-              <span className="flex items-center gap-2">
-                <span
-                  aria-hidden="true"
-                  className="w-3 h-3 rounded-full shrink-0 border border-dark-brown"
-                  style={{
-                    background:
-                      'conic-gradient(#ffd08d 0deg 90deg, #ffb070 90deg 180deg, #9c5e33 180deg 270deg, #46362a 270deg 360deg)',
-                  }}
-                />
-                <span>All house types</span>
-              </span>
-              <span className="text-xs tabular-nums font-medium">
-                {categoryCounts.All}
-              </span>
+              Reset
             </button>
-
-            {HOUSE_CATEGORIES.map((category) => {
-              const style = CATEGORY_STYLES[category];
-              const isActive = selectedCategory === category;
-              return (
-                <button
-                  key={category}
-                  type="button"
-                  onClick={() => {
-                    onCategoryChange(category);
-                    setMobileLegendOpen(false);
-                  }}
-                  aria-pressed={isActive}
-                  className={`w-full flex items-center justify-between px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm transition-colors cursor-pointer min-h-[42px] sm:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brown ${
-                    isActive
-                      ? 'bg-orange text-dark-brown font-medium shadow-sm'
-                      : 'text-dark-brown bg-peach/25 sm:bg-transparent hover:bg-peach/65'
-                  }`}
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span
-                      aria-hidden="true"
-                      className="w-3 h-3 rounded-full shrink-0 border"
-                      style={{
-                        backgroundColor: style.fill,
-                        borderColor: style.stroke === '#fffad8' ? '#46362a' : style.stroke,
-                      }}
-                    />
-                    <span className="truncate">{style.label}</span>
-                  </span>
-                  <span className="text-xs tabular-nums font-medium shrink-0 ml-1">
-                    {categoryCounts[category]}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="mt-2.5 pt-2.5 border-t border-brown/15 flex items-center gap-2 text-xs text-dark-brown/70">
-            <span
-              aria-hidden="true"
-              className="w-4 h-4 rounded-full bg-orange border border-dark-brown text-[9px] font-bold text-dark-brown inline-flex items-center justify-center shrink-0"
-            >
-              5
-            </span>
-            <span>Numbered circles group nearby houses. Tap to zoom in.</span>
-          </div>
+          )}
         </div>
+
+        <nav aria-label="Filter houses by category" className="space-y-1">
+          <button
+            type="button"
+            onClick={() => {
+              onCategoryChange('All');
+              setMobileFiltersOpen(false);
+            }}
+            aria-pressed={selectedCategory === 'All'}
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors cursor-pointer min-h-[40px] sm:min-h-[36px] ${
+              selectedCategory === 'All'
+                ? 'bg-orange text-dark-brown'
+                : 'text-dark-brown hover:bg-peach/65'
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <span
+                aria-hidden="true"
+                className="w-3 h-3 rounded-full shrink-0 border border-dark-brown/70"
+                style={{
+                  background:
+                    'conic-gradient(#ffd08d 0deg 90deg, #ffb070 90deg 180deg, #9c5e33 180deg 270deg, #46362a 270deg 360deg)',
+                }}
+              />
+              <span>All Houses</span>
+            </span>
+            <span className="tabular-nums opacity-85">{categoryCounts.All}</span>
+          </button>
+
+          {HOUSE_CATEGORIES.map((category) => {
+            const style = CATEGORY_STYLES[category];
+            const isActive = selectedCategory === category;
+            return (
+              <button
+                key={category}
+                type="button"
+                onClick={() => {
+                  onCategoryChange(category);
+                  setMobileFiltersOpen(false);
+                }}
+                aria-pressed={isActive}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors cursor-pointer min-h-[40px] sm:min-h-[36px] ${
+                  isActive
+                    ? 'bg-orange text-dark-brown'
+                    : 'text-dark-brown hover:bg-peach/65'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <span
+                    aria-hidden="true"
+                    className="w-3 h-3 rounded-full shrink-0 border"
+                    style={{
+                      backgroundColor: style.fill,
+                      borderColor: style.stroke,
+                    }}
+                  />
+                  <span>{style.label}</span>
+                </span>
+                <span className="tabular-nums opacity-85">{categoryCounts[category]}</span>
+              </button>
+            );
+          })}
+        </nav>
       </div>
     </aside>
   );

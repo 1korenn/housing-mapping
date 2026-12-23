@@ -1,6 +1,6 @@
 import { SAMPLE_ADDRESS_INDEX, SAMPLE_HOUSES } from '../data/sampleHouses';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
-import type { HouseDetail, HouseMapPoint } from '../types/house';
+import type { HouseAlbumPhoto, HouseDetail, HouseMapPoint } from '../types/house';
 import { filterHousePoints, isValidCoordinate, type CategoryFilter } from '../utils/houseData';
 
 export interface MapPointsResult {
@@ -64,7 +64,7 @@ export async function fetchHouseMapPoints(
 }
 
 /**
- * Fetches full public details for a single house when selected on the map.
+ * Fetches full public details and album showcase photos for a single house when selected on the map.
  */
 export async function fetchHouseDetail(id: string): Promise<HouseDetail> {
   if (!isSupabaseConfigured || !supabase) {
@@ -72,20 +72,61 @@ export async function fetchHouseDetail(id: string): Promise<HouseDetail> {
     if (!found) {
       throw new Error('House details could not be found.');
     }
-    return found;
+    return {
+      ...found,
+      album_photos: found.photo_path
+        ? [
+            {
+              id: `${found.id}-cover`,
+              house_id: found.id,
+              photo_path: found.photo_path,
+              caption: found.name,
+              sort_order: 0,
+            },
+          ]
+        : [],
+    };
   }
 
-  const { data, error } = await supabase
-    .from('houses')
-    .select(
-      'id, name, address, category, residents_count, latitude, longitude, photo_path, public_notes, updated_at',
-    )
-    .eq('id', id)
-    .single();
+  const [houseRes, albumRes] = await Promise.all([
+    supabase
+      .from('houses')
+      .select(
+        'id, name, address, category, residents_count, latitude, longitude, photo_path, public_notes, updated_at',
+      )
+      .eq('id', id)
+      .single(),
+    supabase
+      .from('house_photos')
+      .select('id, house_id, photo_path, caption, sort_order')
+      .eq('house_id', id)
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true }),
+  ]);
 
-  if (error || !data) {
+  if (houseRes.error || !houseRes.data) {
     throw new Error('Could not load house details. Please try again.');
   }
 
-  return data as HouseDetail;
+  const house = houseRes.data as HouseDetail;
+  let albumPhotos: HouseAlbumPhoto[] = [];
+
+  if (!albumRes.error && albumRes.data && albumRes.data.length > 0) {
+    albumPhotos = albumRes.data as HouseAlbumPhoto[];
+  } else if (house.photo_path) {
+    albumPhotos = [
+      {
+        id: `${house.id}-cover`,
+        house_id: house.id,
+        photo_path: house.photo_path,
+        caption: null,
+        sort_order: 0,
+      },
+    ];
+  }
+
+  return {
+    ...house,
+    album_photos: albumPhotos,
+  };
 }

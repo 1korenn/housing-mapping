@@ -1,5 +1,4 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { Footer } from './components/Footer';
 import { Navbar } from './components/Navbar';
 import { PublicMapPage } from './pages/PublicMapPage';
 
@@ -57,8 +56,6 @@ export default function App() {
       ) : (
         <PublicMapPage resetSignal={resetSignal} />
       )}
-
-      <Footer />
     </div>
   );
 }

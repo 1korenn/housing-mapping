@@ -11,6 +11,14 @@ export interface HouseMapPoint {
   longitude: number;
 }
 
+export interface HouseAlbumPhoto {
+  id: string;
+  house_id: string;
+  photo_path: string;
+  caption: string | null;
+  sort_order: number;
+}
+
 /**
  * Full public columns fetched on demand when a user clicks a house point.
  */
@@ -20,6 +28,7 @@ export interface HouseDetail extends HouseMapPoint {
   photo_path: string | null;
   public_notes: string | null;
   updated_at: string;
+  album_photos?: HouseAlbumPhoto[];
 }
 
 /**
