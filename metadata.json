@@ -1,0 +1,6 @@
+{
+  "name": "Pala-o House Map",
+  "description": "Thematic point map of neighborhood houses by category with clustering, search, and house details.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
